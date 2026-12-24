@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>এক আঙুলের দোকান 3D</title>
+<meta name="claude:search" content="A 3D walking tea shop game in Bangla. Move with a joystick, run and jump around a small village map, pick up tea, biscuits or samosas and deliver them to customers to earn money.">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--panel:#fff6df;--ink:#33210f}
+@media(prefers-color-scheme:dark){:root{--panel:#2b2118;--ink:#ffeac2}}
+html,body{height:100%;margin:0;overflow:hidden;background:#9fd8d2}
+body{font:800 16px 'Baloo Da 2',sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#top{position:fixed;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));display:flex;justify-content:space-between;align-items:center;background:var(--panel);border-radius:14px;padding:6px 12px}
+button{font:inherit;border:0;border-radius:14px;padding:8px 12px;background:#c8432b;color:#fff;touch-action:none}
+button:disabled{opacity:.45}
+#msg{position:fixed;top:calc(68px + env(safe-area-inset-top,0px));left:8px;right:8px;text-align:center;background:var(--panel);border-radius:12px;padding:4px}
+#joy,.act{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));border-radius:50%;touch-action:none}
+#joy{left:18px;width:120px;height:120px;background:#0004;border:3px solid #fff8}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fff}
+.act{width:74px;height:74px;right:18px}
+#jump{right:100px;background:#2f7d4f}
+.b{position:fixed;transform:translate(-50%,-100%);background:var(--panel);border-radius:12px;padding:2px 10px;font-size:22px;pointer-events:none}
+.b i{display:block;height:5px;background:#2f7d4f}
+#top{font-size:13px;gap:4px}#shop{position:fixed;left:8px;right:8px;top:120px;display:none;flex-direction:column;gap:6px;background:var(--panel);padding:10px;border-radius:14px;z-index:2}
+</style>
+</head>
+<body>
+<div id="top"><span id="money"></span><span id="hold"></span><button id="open"></button><button id="up"></button></div>
+<div id="msg">“দোকান খুলুন” চাপুন। ডান দিকের নীল দালানটা স্টোর।</div>
+<div id="shop"></div>
+<div id="joy"><div id="knob"></div></div>
+<button class="act" id="jump">লাফ</button><button class="act" id="run">দৌড়</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.THREE)$('msg').textContent='3D লোড হয়নি। ইন্টারনেট চেক করে আবার খুলুন।';
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;document.body.prepend(R.domElement);
+const S=new THREE.Scene();S.background=new THREE.Color(0x9fd8d2);S.fog=new THREE.Fog(0x9fd8d2,55,160);
+const C=new THREE.PerspectiveCamera(55,1,.1,220);
+S.add(new THREE.HemisphereLight(0xffffff,0x665544,.8));
+const sun=new THREE.DirectionalLight(0xfff0d0,.7);sun.position.set(8,16,10);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-38,right:38,top:38,bottom:-38});sun.shadow.mapSize.set(2048,2048);S.add(sun);
+function mesh(g,c,x,y,z,p=S){const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d),cyl=(a,b,h,n=16)=>new THREE.CylinderGeometry(a,b,h,n),ball=r=>new THREE.SphereGeometry(r,16,12);
+const walls=[];const solid=(x,z,w,d,h)=>walls.push({x,z,w:w/2+.35,d:d/2+.35,h});
+// ম্যাপ
+mesh(box(44,.2,44),0x8fae5d,0,-.1,0);mesh(box(44,.02,7),0x5a5550,0,.02,4);mesh(box(3,.02,44),0xc2a878,7,.01,0);
+mesh(cyl(4,4,.05,30),0x4aa3c7,-12,.04,12);solid(-12,12,6.5,6.5,9);
+function big(x,z,k,fn){const n=S.children.length,m=walls.length;fn();S.children.slice(n).forEach(o=>{o.position.set(x+(o.position.x-x)*k,o.position.y*k,z+(o.position.z-z)*k);o.scale.multiplyScalar(k)});walls.slice(m).forEach(w=>{w.w=(w.w-.35)*k+.35;w.d=(w.d-.35)*k+.35})}
+function house(x,z,c){mesh(box(4,2.6,3),c,x,1.3,z);mesh(cyl(0,3.2,1.6,4),0x9a3f2b,x,3.4,z).rotation.y=Math.PI/4;mesh(box(.9,1.6,.1),0x5a3a20,x,.8,z+1.52);solid(x,z,4,3,9)}
+for(const[x,z,c]of[[-18,-13,0xf0d9a8],[22,-12,0xbcd6e8],[-18,16,0xf2b8a0],[-3,23,0xd8e6b0]])big(x,z,1.8,()=>house(x,z,c));
+for(const z of[.2,7.8])mesh(box(44,.08,.6),0xd8d4cc,0,.04,z);
+for(let x=-21;x<22;x+=3)mesh(box(1.4,.02,.15),0xffffff,x,.05,4);
+for(let i=0;i<5;i++)mesh(box(.4,.02,6.6),0xffffff,.8+i*.6,.06,4);
+function tower(x,z,h,c){mesh(box(3.4,h,2.4),c,x,h/2,z);mesh(box(3.7,.25,2.7),0x6d5a52,x,h+.1,z);for(let y=1.2;y<h-.5;y+=1.4)for(const a of[-.9,.9])mesh(box(.8,.7,.1),0x335a78,x+a,y,z+1.22);solid(x,z,3.4,2.4,9)}
+[[-18,4.5,0xe9c46a],[-10,6,0xd98c7a],[-2,4,0x8fb8c9],[6,5.5,0xf1e3c6],[14,4.2,0xa9c78f]].forEach(([x,h,c])=>big(x,-24,1.9,()=>tower(x,-24,h,c)));
+for(const[x,z]of[[-9,-.3],[-3,8.4],[10,8.4],[-15,8.4],[15,-.3]]){big(x,z,1.8,()=>{mesh(cyl(.07,.1,3),0x444c55,x,1.5,z);mesh(ball(.22),0xfff2a8,x,3.1,z);solid(x,z,.2,.2,9)})}
+for(const[x,z]of[[-16,-3],[-15,-15],[-4,-14],[5,-13],[17,-2],[10,16],[-5,16],[-17,13]]){big(x,z,1.9,()=>{mesh(cyl(.25,.3,2),0x6b4a2b,x,1,z);mesh(ball(1.3),0x3f7a45,x,2.8,z);solid(x,z,.6,.6,9)})}
+for(const[x,z,c]of[[-9,11.5,0xe0a020],[-14,-1.5,0x7a4fa0]]){const n0=S.children.length;mesh(box(2.4,.9,1.2),0x8a5a32,x,.45,z);mesh(box(2.8,.15,1.6),c,x,2.2,z);for(const s of[-1.2,1.2])mesh(cyl(.06,.06,2.2),0x6b4a2b,x+s,1.1,z);for(let i=0;i<5;i++)mesh(ball(.18),i%2?0xd33a2c:0xe8c332,x-.8+i*.4,1.05,z);solid(x,z,2.4,1.2,9);S.children.slice(n0).forEach(o=>{o.position.y*=1.5;o.scale.y*=1.5})}
+// দোকান
+mesh(box(11,1,1),0x8a5a32,0,.5,-4);mesh(box(11.3,.12,1.3),0xc98d52,0,1.04,-4);solid(0,-4,11,1,9);
+mesh(box(12,.04,5),0xd9c19a,0,.04,-6);
+for(const x of[-5.8,5.8])mesh(cyl(.12,.12,3.4),0x6b4a2b,x,1.7,-4);
+for(let i=0;i<16;i++)mesh(box(.75,.15,1.4),i%2?0xfff0d0:0xc8432b,-5.62+i*.75,3.5,-4.3);
+for(const x of[-7,7]){mesh(cyl(.4,.3,.6),0xb5623a,x,.3,-3);mesh(ball(.55),0x3f7a45,x,1,-3);solid(x,-3,.8,.8,9)}
+const icon=['☕','🍪','🥟','🍥','🥤'],name=['চা','বিস্কুট','সিঙ্গারা','জিলাপি','লাচ্ছি'],price=[10,5,15,20,30],X=[-4,0,4,-2,2];
+mesh(ball(.4),0xb9c2c7,X[0],1.4,-4);mesh(cyl(.06,.1,.6),0xb9c2c7,X[0]+.45,1.5,-4).rotation.z=-.9;
+mesh(cyl(.35,.35,.7),0xbfe3ee,X[1],1.35,-4);mesh(cyl(.38,.38,.14),0xc8432b,X[1],1.77,-4);
+mesh(cyl(.55,.4,.25),0x333333,X[2],1.12,-4);for(const a of[-.2,.2])mesh(cyl(0,.26,.4,4),0xd8953a,X[2]+a,1.4,-4);
+function person(c,style){const g=new THREE.Group(),skin=0xc98e62,hair=0x1d140d;
+mesh(box(.66,.75,.36),c,0,1.2,0,g);mesh(cyl(.1,.1,.14),skin,0,1.62,0,g);mesh(ball(.3),skin,0,1.92,0,g).scale.y=1.12;
+mesh(ball(.32),hair,0,2.04,-.07,g);mesh(box(.07,.1,.08),skin,0,1.9,.3,g);mesh(box(.16,.03,.03),0x8a3b2f,0,1.79,.28,g);
+for(const x of[-.11,.11])mesh(ball(.04),0x111111,x,1.97,.27,g);
+const limb=(x,y,len,col,end,w)=>{const p=new THREE.Group();p.position.set(x,y,0);g.add(p);mesh(cyl(w,w*.8,len),col,0,-len/2,0,p);mesh(box(w*1.8,.14,w*2.6),end,0,-len-.05,.04,p);return p};
+g.legs=[-.18,.18].map(x=>limb(x,.85,.72,0x333a55,0x222222,.13));
+g.arms=[-.43,.43].map(x=>limb(x,1.52,.62,c,skin,.1));
+if(style==0){mesh(box(.46,.8,.06),0xc8432b,0,1.05,.21,g);mesh(cyl(.27,.33,.18),0xffc93c,0,2.34,0,g)}
+if(style==1){mesh(cyl(.36,.55,.85),c,0,.55,0,g);mesh(box(.14,1,.06),0xffe08a,0,1.25,.21,g).rotation.z=.6}
+if(style==2)mesh(box(.5,.1,.5),0xffffff,0,2.33,0,g);
+if(style==3){mesh(box(.08,.7,.05),0xffffff,0,1.2,.2,g);mesh(box(.48,.6,.22),0x8a3b2f,0,1.22,-.3,g)}
+g.scale.setScalar(1.35);S.add(g);return g}
+const me=person(0xe6b422,0);me.position.set(-2,0,-5.6);
+const carry=mesh(ball(.2),0xffffff,0,2.4,0,me);carry.visible=false;
+const cust=[],gone=[];
+let money=0,level=1,served=0,held=-1,wait=0,vy=0,running=false,jx=0,jy=0;
+const own={},has=k=>k<3||own[k];
+function build(n){const z=-8.5;if(n==2){mesh(box(11,2.4,.3),0xe8d3a8,0,1.2,z);solid(0,z,11,.3,9)}
+if(n==3)for(const y of[1,1.8]){mesh(box(10,.1,.6),0x8a5a32,0,y,z+.4);for(let x=-4.5;x<5;x+=1)mesh(cyl(.2,.2,.45),[0xbfe3ee,0xe8c332,0xd33a2c][Math.abs(x|0)%3],x,y+.3,z+.4)}
+if(n==4){mesh(box(12,.25,4),0x9a3f2b,0,3.9,-6.6);for(const x of[-5.8,5.8])mesh(cyl(.12,.12,3.9),0x6b4a2b,x,1.95,z)}
+if(n==5){mesh(box(8,1.1,.3),0xffc93c,0,4.6,-4.7);for(let x=-3.5;x<4;x+=1)mesh(ball(.2),0xfff2a8,x,5.3,-4.7)}}
+function station(k){const x=X[k];if(k==3){mesh(cyl(.55,.4,.22),0x333333,x,1.2,-4);for(const a of[-.2,.2])mesh(new THREE.TorusGeometry(.18,.06,8,16),0xff8c1a,x+a,1.4,-4).rotation.x=1.3}
+if(k==4){mesh(cyl(.3,.22,.7),0xfff6e8,x,1.45,-4);mesh(cyl(.04,.04,.5),0xc8432b,x+.1,1.95,-4)}}
+function tables(){for(const x of[-11.5,-9]){mesh(cyl(.8,.8,.12),0xc98d52,x,.9,-4);mesh(cyl(.1,.1,.9),0x6b4a2b,x,.45,-4);for(const d of[-1.1,1.1])mesh(box(.6,.5,.6),0x2e6fb0,x+d,.25,-4);solid(x,-4,1.6,1.6,9)}}
+mesh(box(4,2.8,2),0x4f8fbf,13,1.4,-4);mesh(box(4.4,.3,2.4),0xc8432b,13,2.9,-4);mesh(box(2,.6,.1),0xffc93c,13,2.3,-2.95);solid(13,-4,4,2,9);mesh(cyl(1,1,.05,24),0xffc93c,13,.07,-1.8);
+const goods=[[3,'🍥 জিলাপির কড়াই',150],[4,'🥤 লাচ্ছির মেশিন',300],['t','🪑 টেবিল-চেয়ার (আয় বাড়বে)',250]];
+function add(k){own[k]=1;k=='t'?tables():station(k)}
+function store(){$('shop').innerHTML='<div>স্টোর</div>';for(const[k,t,cost]of goods){const b=document.createElement('button');b.textContent=own[k]?t+' ✓':t+' ৳'+cost;b.disabled=!!own[k]||money<cost;b.onclick=()=>{money-=cost;add(k);save();hud();store()};$('shop').appendChild(b)}}
+let isOpen=false,near=false;
+function save(){try{localStorage.setItem('dokanCP',JSON.stringify({money,level,served,own:Object.keys(own)}))}catch(e){}}
+try{const d=JSON.parse(localStorage.getItem('dokanCP'));if(d){money=+d.money||0;level=+d.level||1;served=+d.served||0;for(let n=2;n<=level;n++)build(n);(d.own||[]).forEach(k=>add(k=='t'?k:+k));$('msg').textContent='চেকপয়েন্ট থেকে শুরু হলো'}}catch(e){}
+function hud(){$('money').textContent='৳'+money;$('hold').textContent=held<0?'হাত খালি':'হাতে '+icon[held];
+$('up').textContent=level>4?'সেরা দোকান':'আপগ্রেড ৳'+level*150;$('up').disabled=level>4||money<level*150;$('open').textContent=isOpen?'বন্ধ করুন':'দোকান খুলুন';$('open').style.background=isOpen?'#c8432b':'#2f7d4f'}
+$('open').onclick=()=>{isOpen=!isOpen;if(!isOpen)[...cust].forEach(leave);$('msg').textContent=isOpen?'দোকান খোলা, কাস্টমার আসছে':'দোকান বন্ধ';hud()};
+$('up').onclick=()=>{if(level>4||money<level*150)return;money-=level*150;level++;build(level);save();$('msg').textContent='দোকান বড় হলো! লাইন ও দাম বাড়লো।';hud()};
+function spawn(){if(!isOpen||cust.length>=Math.min(6,2+level))return;
+const style=1+(Math.random()*3|0),g=person([0xa1458a,0x2f7d4f,0x2e4a7a][style-1],style),el=document.createElement('div'),avail=[0,1,2,3,4].filter(has),want=avail[Math.random()*avail.length|0];
+g.position.set(2,0,11);el.className='b';el.innerHTML=icon[want]+'<i></i>';document.body.appendChild(el);cust.push({g,el,want,t:40})}
+function leave(c){c.el.remove();cust.splice(cust.indexOf(c),1);gone.push(c.g)}
+// নিয়ন্ত্রণ
+const joy=$('joy'),knob=$('knob');let jid=null;
+function stick(e){const r=joy.getBoundingClientRect();let x=(e.clientX-r.left-60)/45,y=(e.clientY-r.top-60)/45,l=Math.hypot(x,y);if(l>1){x/=l;y/=l}jx=x;jy=y;knob.style.transform=`translate(${x*35}px,${y*35}px)`}
+joy.onpointerdown=e=>{jid=e.pointerId;joy.setPointerCapture(jid);stick(e)};
+joy.onpointermove=e=>{if(e.pointerId==jid)stick(e)};
+joy.onpointerup=joy.onpointercancel=()=>{jid=null;jx=jy=0;knob.style.transform=''};
+const jump=()=>{if(me.position.y<=0)vy=7};
+$('jump').onpointerdown=jump;
+$('run').onpointerdown=e=>{$('run').setPointerCapture(e.pointerId);running=true};
+$('run').onpointerup=$('run').onpointercancel=()=>running=false;
+const keys={};onkeydown=e=>{keys[e.key]=1;if(e.key==' ')jump()};onkeyup=e=>keys[e.key]=0;
+oncontextmenu=e=>e.preventDefault();
+let yaw=0,pitch=.65,drag=null;const cv=R.domElement;cv.style.touchAction='none';
+cv.onpointerdown=e=>{if(drag)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag||e.pointerId!=drag.id)return;yaw-=(e.clientX-drag.x)*.007;pitch=Math.max(.08,Math.min(1.35,pitch+(e.clientY-drag.y)*.005));drag.x=e.clientX;drag.y=e.clientY};
+cv.onpointerup=cv.onpointercancel=e=>{if(drag&&e.pointerId==drag.id)drag=null};
+function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix()}
+onresize=size;size();hud();
+const v=new THREE.Vector3(),hit=(x,z)=>Math.abs(x)>110||Math.abs(z)>110||walls.some(w=>!(Math.abs(me.position.x-w.x)<w.w&&Math.abs(me.position.z-w.z)<w.d)&&Math.abs(x-w.x)<w.w&&Math.abs(z-w.z)<w.d&&me.position.y<w.h);
+let last=0;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05);last=now;const p=me.position;
+let x=jx+(keys.ArrowRight||0)-(keys.ArrowLeft||0),z=jy+(keys.ArrowDown||0)-(keys.ArrowUp||0);const l=Math.hypot(x,z);
+[x,z]=[x*Math.cos(yaw)+z*Math.sin(yaw),z*Math.cos(yaw)-x*Math.sin(yaw)];
+if(l>.1){const sp=(running||keys.Shift?9:4.5)*dt/Math.max(1,l);if(!hit(p.x+x*sp,p.z))p.x+=x*sp;if(!hit(p.x,p.z+z*sp))p.z+=z*sp;me.rotation.y=Math.atan2(x,z)}
+[me,...cust.map(c=>c.g),...gone].forEach(m=>{const walk=m==me?l>.1:m.walk||gone.includes(m),a=walk?Math.sin(now/110)*.6:0;m.legs[0].rotation.x=m.arms[1].rotation.x=a;m.legs[1].rotation.x=m.arms[0].rotation.x=-a});
+const n=Math.hypot(p.x-13,p.z+1.8)<1.6;if(n!=near){near=n;$('shop').style.display=n?'flex':'none';if(n)store()}
+vy-=20*dt;p.y=Math.max(0,p.y+vy*dt);
+X.forEach((sx,k)=>{if(has(k)&&held!=k&&Math.hypot(p.x-sx,p.z+5.1)<1.1){held=k;carry.material.color.set([0x9b5a2a,0xd9a352,0xd8953a,0xff8c1a,0xfff6e8][k]);carry.visible=true;$('msg').textContent=name[k]+' হাতে নিলেন';hud()}});
+wait-=dt;if(wait<=0){spawn();wait=4}
+for(const g of[...gone]){g.position.x+=dt*5;g.rotation.y=Math.PI/2;if(g.position.x>21){S.remove(g);gone.splice(gone.indexOf(g),1)}}
+const cd=13.5*Math.cos(pitch);C.position.set(p.x+Math.sin(yaw)*cd,1+13.5*Math.sin(pitch),p.z+Math.cos(yaw)*cd);C.lookAt(p.x,1.5,p.z);C.updateMatrixWorld();
+for(const[i,c]of[...cust].entries()){const g=c.g.position,tx=i<2?2:2+(i-1)*1.7,tz=i?-.8:-2.4,dx=tx-g.x,dz=tz-g.z,dd=Math.hypot(dx,dz),step=Math.min(dd,dt*3.5),there=dd<.05;if(!there){g.x+=dx/dd*step;g.z+=dz/dd*step}c.g.rotation.y=Math.PI;c.g.walk=!there;c.g.rotation.y=Math.PI;
+if(i==0&&there)c.t-=dt;
+v.set(g.x,3.4,g.z).project(C);c.el.style.display=v.z<1?'':'none';
+c.el.style.left=Math.max(30,Math.min(innerWidth-30,(v.x+1)/2*innerWidth))+'px';c.el.style.top=Math.max(150,Math.min(innerHeight-170,(1-v.y)/2*innerHeight))+'px';
+c.el.lastChild.style.width=c.t/40*100+'%';
+if((i==0&&there||c.send)&&c.want==held&&(c.send||Math.hypot(p.x-g.x,p.z-g.z)<3)){const pay=price[held]*level+(own.t?10:0);money+=pay;served++;held=-1;carry.visible=false;$('msg').textContent='ধন্যবাদ! +৳'+pay;
+save();if(served%5==0){$('msg').textContent='🚩 চেকপয়েন্ট সেভ হলো! মোট '+served+' জন'}leave(c);hud()}
+else if(c.t<=0){$('msg').textContent='একজন কাস্টমার চলে গেল';leave(c)}}
+R.render(S,C)}
+requestAnimationFrame(loop);
+</script>
+<canvas id="mini" width="100" height="100" style="position:fixed;right:8px;top:calc(108px + env(safe-area-inset-top,0px));background:#0006;border-radius:12px;pointer-events:none"></canvas>
+<div style="position:fixed;left:8px;top:calc(108px + env(safe-area-inset-top,0px))"><button id="snd">🔇 শব্দ</button><div id="task" style="margin-top:6px;background:var(--panel);border-radius:10px;padding:3px 8px;font-size:13px"></div></div>
+<script>
+let ac=null,soundOn=false,note=0;
+function beep(f,d=.15,v=.08){if(!soundOn||!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+$('snd').onclick=()=>{soundOn=!soundOn;if(soundOn){ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}$('snd').textContent=soundOn?'🔊 শব্দ':'🔇 শব্দ'};
+setInterval(()=>beep([262,330,392,330,440,392,330,294][note++%8],.35,.025),450);
+// দৈনিক মিশন
+let day={d:new Date().toDateString(),n:0,done:false};
+try{const o=JSON.parse(localStorage.getItem('dokanDay'));if(o&&o.d==day.d)day=o}catch(e){}
+const showTask=()=>$('task').textContent=day.done?'আজকের মিশন শেষ ✓':'মিশন: '+day.n+'/১০ কাস্টমার, ৳১০০';showTask();
+// ভিআইপি
+const plainSpawn=spawn;spawn=function(){const before=cust.length;plainSpawn();if(cust.length>before&&Math.random()<.2){const c=cust[cust.length-1];c.vip=true;mesh(cyl(.3,.22,.22,6),0xffd21f,0,2.5,0,c.g);c.el.insertAdjacentText('afterbegin','👑')}};
+// বিড়াল
+const cat=new THREE.Group();mesh(box(.35,.35,.8),0xe08a2e,0,.35,0,cat);mesh(ball(.22),0xe08a2e,0,.62,.45,cat);for(const x of[-.12,.12])mesh(cyl(0,.09,.18,4),0x8a4a12,x,.85,.45,cat);mesh(box(.08,.5,.08),0x8a4a12,0,.65,-.42,cat);S.add(cat);
+// বৃষ্টি
+const drops=new Float32Array(1800);for(let i=0;i<1800;i+=3){drops[i]=Math.random()*44-22;drops[i+1]=Math.random()*14;drops[i+2]=Math.random()*44-22}
+const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(drops,3));const rain=new THREE.Points(rg,new THREE.PointsMaterial({color:0xdde8ff,size:.09}));S.add(rain);
+const hemi=S.children.find(o=>o.isHemisphereLight),dayC=new THREE.Color(0x9fd8d2),nightC=new THREE.Color(0x14233f),map=$('mini').getContext('2d');
+let prev=served,front=null,t=0;
+function extra(){requestAnimationFrame(extra);t+=1/60;
+if(served>prev){prev=served;beep(880);setTimeout(()=>beep(1320),90);day.n++;
+if(front&&front.vip){money+=50;$('msg').textContent='👑 ভিআইপি বকশিশ +৳৫০'}
+if(!day.done&&day.n>=10){day.done=true;money+=100;$('msg').textContent='🎉 দৈনিক মিশন শেষ! +৳১০০'}
+showTask();hud();save();try{localStorage.setItem('dokanDay',JSON.stringify(day))}catch(e){}}
+front=cust[0];
+const night=(1-Math.cos(t*Math.PI/90))/2;S.background.copy(dayC).lerp(nightC,night);S.fog.color.copy(S.background);sun.intensity=.7-.55*night;hemi.intensity=.8-.35*night;
+rain.visible=t%150>110;if(rain.visible){for(let i=1;i<1800;i+=3){drops[i]-=.3;if(drops[i]<0)drops[i]=14}rg.attributes.position.needsUpdate=true}
+const cx=-8+Math.sin(t*.25)*5,cz=9+Math.sin(t*.5)*2;cat.rotation.y=Math.atan2(cx-cat.position.x,cz-cat.position.z);cat.position.set(cx,0,cz);
+map.clearRect(0,0,100,100);const dot=(x,z,c,r)=>{map.fillStyle=c;map.beginPath();map.arc(50+x*.44,50+z*.44,r,0,7);map.fill()};
+map.fillStyle='#888';map.fillRect(0,51,100,2);map.fillStyle='#ffffff99';for(const w of walls)map.fillRect(50+(w.x-w.w)*.44,50+(w.z-w.d)*.44,w.w*.88,w.d*.88);
+dot(0,-4,'#e0452c',5);dot(13,-2,'#ffd21f',5);for(const c of cust)dot(c.g.position.x,c.g.position.z,'#4ad',2.5);dot(me.position.x,me.position.z,'#3f6',4)}
+extra();
+// অর্ডার লিস্ট
+const ob=document.createElement('div');ob.style.cssText='position:fixed;right:8px;bottom:110px;display:flex;flex-direction:column;gap:4px;z-index:1';document.body.appendChild(ob);
+let sig='';setInterval(()=>{const k=cust.map(c=>c.want+(c.vip?'v':'')).join()+'|'+held;if(k==sig)return;sig=k;ob.textContent='';
+cust.forEach((c,i)=>{const b=document.createElement('button');b.style.cssText='font-size:13px;padding:5px 9px;background:'+(c.want==held?'#2f7d4f':'#5a4632');b.textContent=(i+1)+'. '+icon[c.want]+' '+name[c.want]+(c.vip?' 👑':'');
+b.onclick=()=>{if(c.want==held)c.send=true;else $('msg').textContent='আগে দোকান থেকে '+name[c.want]+' তুলুন'};ob.appendChild(b)})},300);
+// লিডারবোর্ড
+let me2={name:'',points:served*10,sec:0},ref=null,db=null,sent='';
+try{Object.assign(me2,JSON.parse(localStorage.getItem('dokanMe')))}catch(e){}
+const lbBtn=document.createElement('button');lbBtn.textContent='🏆 লিডারবোর্ড';lbBtn.style.marginTop='6px';$('snd').parentNode.appendChild(lbBtn);
+const pn=document.createElement('div');pn.style.cssText='position:fixed;inset:60px 8px;display:none;overflow:auto;background:var(--panel);border-radius:16px;padding:12px;z-index:5';
+pn.innerHTML='<button id="x">বন্ধ করুন</button> <span id="clock"></span><p><input id="nm" maxlength="16" placeholder="আপনার নাম" style="font:inherit;width:60%"> <button id="ns">নাম রাখুন</button></p><p id="st"></p><div style="display:flex;gap:10px;font-size:13px"><div style="flex:1"><b>সেরা ১০ পয়েন্ট</b><ol id="tp" style="padding-left:20px"></ol></div><div style="flex:1"><b>সবচেয়ে বেশি খেলেছে</b><ol id="tt" style="padding-left:20px"></ol></div></div>';
+document.body.appendChild(pn);$('nm').value=me2.name;
+const keep=()=>{try{localStorage.setItem('dokanMe',JSON.stringify(me2))}catch(e){}};
+async function push(){const k=me2.name+me2.points+Math.floor(me2.sec/60);if(!ref||!me2.name||k==sent)return;try{await ref.set({name:me2.name,points:me2.points,sec:me2.sec,at:Date.now()});sent=k}catch(e){$('st').textContent='স্কোর পাঠানো যায়নি'}}
+async function top10(field,el,fmt){const q=await db.collection('scores').orderBy(field,'desc').limit(10).get();$(el).textContent='';q.docs.forEach(d=>{const v=d.data(),li=document.createElement('li');li.textContent=String(v.name).slice(0,16)+' — '+fmt(Number(v[field])||0);$(el).appendChild(li)})}
+async function show(){if(!db){$('st').textContent='লিডারবোর্ডে যুক্ত হওয়া যায়নি';return}await push();try{await top10('points','tp',n=>n);await top10('sec','tt',n=>Math.floor(n/60)+' মিনিট');$('st').textContent=me2.name?'':'তালিকায় উঠতে নাম দিন'}catch(e){$('st').textContent='তালিকা লোড হয়নি'}}
+lbBtn.onclick=()=>{pn.style.display='block';$('clock').textContent=new Date().toLocaleString('bn-BD');show()};$('x').onclick=()=>pn.style.display='none';
+$('ns').onclick=()=>{me2.name=$('nm').value.trim();keep();show()};
+let seen=served;setInterval(()=>{if(document.hidden)return;me2.sec++;if(served>seen){me2.points+=(served-seen)*10;seen=served}keep();if(me2.sec%30==0)push()},1000);
+(async()=>{try{if(!window.claude)return;const d=await claude.use('db'),u=await claude.use('user');if(!d||!u)return;const r=d.doc('scores/'+await u.id()),snap=await r.get();if(snap.exists){const v=snap.data();me2.points=Math.max(me2.points,v.points||0);me2.sec=Math.max(me2.sec,v.sec||0);me2.name=me2.name||v.name;$('nm').value=me2.name}db=d;ref=r}catch(e){}})();
+</script>
+<script>
+const names='🧁 কাপকেক,🍰 কেক,🍩 ডোনাট,🍪 কুকিজ,🍫 চকলেট,🍬 ক্যান্ডি,🍭 ললিপপ,🍮 পুডিং,🍯 মধু,🥛 দুধ,☕ কফি,🍵 সবুজ চা,🧃 জুস,🥤 কোল্ড ড্রিংক,🧋 বাবল টি,🍞 পাউরুটি,🥐 ক্রোসাঁ,🥖 বাগেট,🫓 পরোটা,🥞 প্যানকেক,🧇 ওয়াফল,🧀 পনির,🥚 ডিম,🍳 অমলেট,🥪 স্যান্ডউইচ,🍔 বার্গার,🍟 ফ্রাই,🍕 পিৎজা,🌭 হটডগ,🌮 টাকো,🍜 নুডলস,🍝 পাস্তা,🍛 তেহারি,🍚 ভাত,🍲 হালিম,🥗 সালাদ,🍿 পপকর্ন,🥜 বাদাম,🍌 কলা,🍎 আপেল,🍊 কমলা,🥭 আম,🍍 আনারস,🍉 তরমুজ,🍇 আঙুর,🥥 ডাব,🍦 আইসক্রিম,📻 রেডিও,📺 টিভি,🪴 গাছের টব'.split(',');
+let st={own:[],on:[],shop:'আমার চায়ের দোকান',m:1,base:served};
+try{Object.assign(st,JSON.parse(localStorage.getItem('dokanItems')))}catch(e){}
+const keepSt=()=>{try{localStorage.setItem('dokanItems',JSON.stringify(st))}catch(e){}},cost=i=>500+i*300,extraPay=i=>3+i;
+function tex(text,w,h,size,bg){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');if(bg){x.fillStyle=bg;x.fillRect(0,0,w,h)}x.fillStyle='#fff';x.font='800 '+size+'px "Baloo Da 2",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(text,w/2,h/2,w-20);return new THREE.CanvasTexture(c)}
+for(const x of[-5.8,5.8])mesh(cyl(.14,.14,3.2),0x6b4a2b,x,5,-4.3);
+const board=new THREE.Mesh(new THREE.PlaneGeometry(11.8,1.4),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));board.position.set(0,6.4,-4.2);S.add(board);
+const nameSign=()=>{board.material.map=tex(st.shop,1024,128,80,'#c8432b');board.material.needsUpdate=true};nameSign();document.fonts&&document.fonts.ready.then(nameSign);
+for(const y of[3.9,4.85])mesh(box(11.6,.08,.5),0x8a5a32,0,y,-4.3);
+const rack=new THREE.Group();S.add(rack);
+function drawRack(){rack.clear();st.on.forEach((i,n)=>{const p=new THREE.Sprite(new THREE.SpriteMaterial({map:tex(names[i].split(' ')[0],128,128,90)}));p.scale.set(.85,.85,1);p.position.set(-5+(n%10)*1.11,4.35+(n/10|0)*.95,-4.1);rack.add(p)})}drawRack();
+$('shop').style.cssText+=';max-height:42vh;overflow:auto;touch-action:pan-y';
+function row(t,off,fn){const b=document.createElement('button');b.textContent=t;b.disabled=off;b.style.flex='none';b.onclick=fn;$('shop').appendChild(b)}
+const plainStore=store;store=function(){const top=$('shop').scrollTop;plainStore();names.forEach((n,i)=>{const have=st.own.includes(i);row(n+(have?' ✓':' ৳'+cost(i))+' (+৳'+extraPay(i)+')',have||money<cost(i),()=>{money-=cost(i);st.own.push(i);if(st.on.length<20)st.on.push(i);keepSt();save();hud();drawRack();store()})});$('shop').scrollTop=top};
+mesh(box(2,1,1.2),0x2f7d4f,8.5,.5,-7);mesh(box(2.4,.2,1.6),0xffc93c,8.5,2.5,-7);for(const x of[7.6,9.4])mesh(cyl(.07,.07,2.4),0x6b4a2b,x,1.2,-7);solid(8.5,-7,2,1.2,9);mesh(cyl(.9,.9,.05,24),0x2f7d4f,8.5,.08,-5);
+function manage(){const top=$('shop').scrollTop;$('shop').textContent='আমার আইটেম (সাজানো '+st.on.length+'/২০)';
+const inp=document.createElement('input');inp.value=st.shop;inp.maxLength=24;inp.style.cssText='font:inherit;flex:none';inp.onkeydown=e=>e.stopPropagation();inp.onchange=()=>{st.shop=inp.value.trim()||st.shop;keepSt();nameSign()};$('shop').appendChild(inp);
+if(!st.own.length)row('আগে স্টোর থেকে আইটেম কিনুন',true);
+st.own.forEach(i=>{const on=st.on.includes(i);row((on?'✅ নামান: ':'➕ সাজান: ')+names[i],!on&&st.on.length>=20,()=>{on?st.on.splice(st.on.indexOf(i),1):st.on.push(i);keepSt();drawRack();manage()})});$('shop').scrollTop=top}
+let atMine=false;
+
+let last2=served;
+setInterval(()=>{const a=Math.hypot(me.position.x-8.5,me.position.z+5)<1.4;if(a!=atMine){atMine=a;if(a){$('shop').style.display='flex';manage()}else if(!near)$('shop').style.display='none'}
+if(served>last2){money+=(served-last2)*st.on.reduce((t,i)=>t+extraPay(i),0);last2=served;hud();save()}
+},300);
+keepSt();
+</script>
+<script>
+(()=>{
+const R2=(a,b)=>a+Math.random()*(b-a),moving=[];
+const grp=(x,z)=>{const g=new THREE.Group();g.position.set(x,0,z);S.add(g);return g};
+const tree=(x,z)=>big(x,z,1.9,()=>{mesh(cyl(.2,.3,1.8),0x6b4a2b,x,.9,z);mesh(ball(R2(.9,1.4)),0x3f7a45,x,2.6,z);solid(x,z,.6,.6,9)});
+// ১ বড় জমি আর রাস্তা
+mesh(box(236,.18,236),0x86a857,0,-.12,0);mesh(box(230,.02,7),0x5a5550,0,.01,4);for(const v of[-62,62]){mesh(box(230,.02,6),0x5a5550,0,.02,v);mesh(box(6,.02,230),0x5a5550,v,.015,0)}
+// ২-৩ নদী ও সেতু
+mesh(box(5,.04,230),0x4aa3c7,-27,.04,0);for(const[a,b]of[[-115,-65],[-59,1.5],[6.5,59],[65,115]])solid(-27,(a+b)/2,5,b-a,9);for(const z of[-62,62]){mesh(box(7,.14,6),0x9b7248,-27,.12,z)}mesh(box(7,.12,4),0x9b7248,-27,.1,4);for(const z of[2,6])mesh(box(7,.5,.15),0x6b4a2b,-27,.55,z);
+// ৪ পার্কের বেঞ্চ ৫ ফোয়ারা
+for(const z of[10,16]){mesh(box(2,.2,.7),0x9b5a2a,27,.55,z);mesh(box(2,.7,.15),0x9b5a2a,27,.95,z+.35);solid(27,z,2,.8,9)}
+mesh(cyl(2,2.2,.5),0xd8d4cc,27,.25,23);mesh(cyl(1.7,1.7,.1),0x4aa3c7,27,.52,23);mesh(cyl(.2,.3,1.6),0xd8d4cc,27,1.2,23);solid(27,23,4,4,9);
+// ৬ স্কুল ৭ স্লাইড
+mesh(box(9,3.5,4),0xf1d27a,27,1.75,-18);mesh(box(9.5,.3,4.5),0x9a3f2b,27,3.65,-18);for(let x=24;x<31;x+=2)mesh(box(1,1,.1),0x335a78,x,2,-15.95);solid(27,-18,9,4,9);
+mesh(box(1,.12,3.4),0xe0452c,27,.9,-10).rotation.x=.45;mesh(box(1,1.7,.3),0x2e6fb0,27,.85,-11.7);solid(27,-10.5,1,3,9);
+// ৮ ধানক্ষেত
+mesh(box(16,.06,10),0xb9c64a,-13,.05,28);for(let i=0;i<120;i++)mesh(cyl(0,.12,.6,4),0xd9c84f,R2(-20,-6),.35,R2(24,32));
+// ৯ কুঁড়েঘর
+for(const x of[5,13,21])big(x,29,1.7,()=>{mesh(box(3,1.8,2.6),0xc99a63,x,.9,29);mesh(cyl(0,2.6,1.6,4),0xb5862f,x,2.6,29).rotation.y=Math.PI/4;solid(x,29,3,2.6,9)})
+// ১০ গাছ ১১ ফুল
+for(const[x,z]of[[-32,-25],[-22,-28],[-12,-27],[0,-29],[12,-28],[32,-28],[32,-5],[32,15],[20,32],[0,31],[-32,20],[-22,14]])tree(x,z);
+for(let i=0;i<60;i++)mesh(ball(.16),[0xff5d8f,0xffd21f,0xffffff][i%3],R2(22,32),.18,R2(8,28));
+// ১২ নৌকা
+const boat=grp(-27,-20);mesh(box(1.4,.4,3),0x7a4a22,0,.3,0,boat);mesh(cyl(0,1,1.8,3),0xf6f1e4,0,1.5,0,boat);moving.push(t=>boat.position.z=-18+Math.sin(t*.2)*14);
+// ১৩ পাখি
+for(let i=0;i<5;i++){const b=grp(0,0);const w=mesh(box(.9,.06,.2),0x333333,0,0,0,b);moving.push(t=>{b.position.set(Math.cos(t*.3+i)*(14+i),9+i*.4,Math.sin(t*.3+i)*(14+i));b.rotation.y=-t*.3-i;w.scale.y=1+Math.abs(Math.sin(t*9))*4})}
+// ১৪ মেঘ
+for(let i=0;i<7;i++){const c=grp(0,R2(-30,30));for(const d of[-1.4,0,1.4]){const m=mesh(ball(d?1.1:1.5),0xffffff,d,14,0,c);m.castShadow=false}moving.push(t=>c.position.x=(t*.7+i*11)%80-40)}
+// ১৫ তারা
+const sp=[];for(let i=0;i<150;i++)sp.push(R2(-40,40),R2(16,26),R2(-40,40));const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));const stars=new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:.18,fog:false}));S.add(stars);moving.push(()=>stars.visible=S.background.r<.25);
+// ১৬ পথচারী
+for(let i=0;i<4;i++){const m=person([0x2e6fb0,0xa1458a,0x2f7d4f,0xe0a020][i],i);const z=i%2?8.3:13,d=i<2?1:-1;moving.push(t=>{m.position.set(d*((t*2+i*17)%68-34),0,z);m.rotation.y=d*Math.PI/2;const a=Math.sin(t*7)*.6;m.legs[0].rotation.x=a;m.legs[1].rotation.x=-a})}
+// ১৭ রিকশা
+const rk=grp(0,5.9);rk.scale.setScalar(1.5);mesh(box(1.2,.5,1),0xc8432b,-.5,.9,0,rk);mesh(box(.3,1,1),0x2f7d4f,-1,1.5,0,rk);mesh(box(1.4,.1,.1),0x333333,.6,.8,0,rk);for(const[x,z]of[[-.6,.6],[-.6,-.6],[1.3,0]])mesh(new THREE.TorusGeometry(.42,.06,8,18),0x222222,x,.45,z,rk);moving.push(t=>rk.position.x=(t*9)%220-110);
+// ১৮ গরু
+const cow=grp(14,20);cow.scale.setScalar(1.6);mesh(box(1.8,.9,.8),0xf4eee2,0,1,0,cow);mesh(box(.6,.6,.6),0x6b4a2b,1.1,1.4,0,cow);for(const x of[-.7,.7])for(const z of[-.25,.25])mesh(box(.18,.6,.18),0x6b4a2b,x,.3,z,cow);solid(14,20,2.2,1,9);
+// ১৯ হাঁস
+for(let i=0;i<4;i++){const d=grp(-12,12);mesh(ball(.25),0xffffff,0,.3,0,d);mesh(ball(.15),0xffffff,0,.55,.2,d);mesh(box(.1,.06,.18),0xff8c1a,0,.52,.36,d);moving.push(t=>{const a=t*.4+i*1.5;d.position.set(-12+Math.cos(a)*2.4,0,12+Math.sin(a)*2.4);d.rotation.y=-a})}
+// দূরের শহর
+for(let x=-98;x<=98;x+=14)for(let z=-98;z<=98;z+=14){if((Math.abs(x)<40&&Math.abs(z)<40)||Math.abs(x+27)<9||Math.abs(z-4)<12||Math.abs(Math.abs(x)-62)<8||Math.abs(Math.abs(z)-62)<8)continue;
+const col=[0xf0d9a8,0xbcd6e8,0xf2b8a0,0xd8e6b0,0xc9a3c4][Math.random()*5|0],r=Math.random();
+if(r<.35)big(x,z,1.9,()=>house(x,z,col));else if(r<.55)big(x,z,1.9,()=>tower(x,z,R2(4,8),col));else if(r<.9){tree(x-3,z-2);tree(x+3,z+3)}}
+let t=0,last=performance.now();(function go(now){requestAnimationFrame(go);t+=Math.min((now-last)/1000||0,.05);last=now||last;moving.forEach(f=>f(t));})(last);
+})();
+</script>
+<script>
+(()=>{
+// গ্রামের আওয়াজ
+const tone=(type,f1,f2,dur,vol,delay=0,wob=0)=>{if(!soundOn||!ac||document.hidden)return;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain(),lp=ac.createBiquadFilter();o.type=type;o.frequency.setValueAtTime(f1,t);o.frequency.linearRampToValueAtTime(f2,t+dur);lp.frequency.value=type=='sine'?8000:1200;
+if(wob){const l=ac.createOscillator(),lg=ac.createGain();l.frequency.value=wob;lg.gain.value=f1*.08;l.connect(lg).connect(o.frequency);l.start(t);l.stop(t+dur)}
+g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(vol,t+dur*.2);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(lp).connect(g).connect(ac.destination);o.start(t);o.stop(t+dur)};
+const sounds=[()=>{for(let i=0;i<4;i++)tone('sine',2600+Math.random()*900,3600,.09,.04,i*.13)},
+()=>tone('sawtooth',150,105,1.4,.09),
+()=>tone('sawtooth',430,390,.8,.05,0,9),
+()=>[[600,800],[800,900],[900,900],[900,500]].forEach(([a,b],i)=>tone('square',a,b,i==3?.6:.18,.025,i*.2)),
+()=>{tone('square',420,420,.18,.02);tone('square',420,420,.3,.02,.25)},
+()=>{for(let i=0;i<9;i++)tone('triangle',160+Math.random()*180,140+Math.random()*200,.16,.04,i*.14+Math.random()*.05)}];
+let n=0;setInterval(()=>sounds[n++%3==0?0:Math.random()*sounds.length|0](),1800);
+// চলন্ত গাড়ি
+const cars=[[2.3,-1,8,0x2e6fb0],[2.3,-1,-70,0xc8432b],[2.3,-1,80,0xe0a020],[5.9,1,-35,0x2f7d4f],[5.9,1,40,0x7a4fa0]].map(([z,d,x,col])=>{const g=new THREE.Group();mesh(box(3.6,.9,1.8),col,0,.95,0,g);mesh(box(1.9,.85,1.7),0xbfe3ee,-.2*d,1.8,0,g);for(const a of[-1.2,1.2])for(const b of[-.9,.9])mesh(cyl(.45,.45,.3),0x222222,a,.45,b,g).rotation.x=Math.PI/2;g.position.set(x,0,z);S.add(g);return{g,d}});
+let prevT=performance.now();(function drive(ts){requestAnimationFrame(drive);const dt=Math.min((ts-prevT)/1000||0,.05);prevT=ts||prevT;
+const people=[me,...cust.map(c=>c.g),...gone];for(const{g,d}of cars){const p=g.position,blocked=people.some(m=>{const ahead=(m.position.x-p.x)*d;return ahead>0&&ahead<4&&Math.abs(m.position.z-p.z)<1.4});
+if(!blocked){p.x+=d*9*dt;if(p.x*d>110)p.x=-110*d}}})(prevT);
+// প্রতিদিনের লগইন পুরস্কার
+const now=new Date(),today=now.toDateString(),y=new Date(now);y.setDate(y.getDate()-1);
+let lg={d:'',n:0};try{Object.assign(lg,JSON.parse(localStorage.getItem('dokanLogin')))}catch(e){}
+if(lg.d!=today){const day=lg.d==y.toDateString()?lg.n%7+1:1,gift=day*100,b=document.createElement('button');
+b.textContent='🎁 দিন '+day+': ৳'+gift+' নিন';b.style.cssText='position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);font-size:22px;padding:18px 24px;z-index:6;background:#2f7d4f';document.body.appendChild(b);
+b.onclick=()=>{money+=gift;lg={d:today,n:day};try{localStorage.setItem('dokanLogin',JSON.stringify(lg))}catch(e){}save();hud();b.remove()}}
+})();
+</script>
+<script>
+(()=>{
+const kinds=[['serve','জন কাস্টমারকে খাওয়ান',5,3],['s0','কাপ চা বিক্রি করুন',3,2],['earn','টাকা আয় করুন',100,80],['s1','টা বিস্কুট বিক্রি করুন',3,2],['s2','টা সিঙ্গারা বিক্রি করুন',3,2],['vip','জন ভিআইপিকে খাওয়ান',1,1]];
+let q={i:0,p:0};try{Object.assign(q,JSON.parse(localStorage.getItem('dokanQuest')))}catch(e){}
+let ps=served,pm=money,ph=held,pc=cust.slice();
+const mis=document.createElement('div');mis.style.cssText=$('task').style.cssText+';max-width:200px';$('task').after(mis);
+(function tick(){requestAnimationFrame(tick);
+const[type,label,base,add]=kinds[q.i%kinds.length],lvl=Math.floor(q.i/kinds.length),goal=base+add*lvl,reward=150+q.i*50;
+const sold=served-ps,was=q.p;
+if(type=='serve')q.p+=sold;
+if(type[0]=='s'&&type!='serve'&&sold>0&&ph==+type[1])q.p+=sold;
+if(type=='earn'&&sold>0&&money>pm)q.p+=money-pm;
+if(type=='vip'&&sold>0&&pc.some(c=>c.vip&&!cust.includes(c)))q.p++;
+ps=served;
+let changed=q.p!=was;
+if(q.p>=goal){money+=reward;$('msg').textContent='🎯 মিশন '+(q.i+1)+' শেষ! +৳'+reward+'। নতুন মিশন এসেছে';q.i++;q.p=0;changed=true;hud();save()}
+if(changed)try{localStorage.setItem('dokanQuest',JSON.stringify(q))}catch(e){}
+pm=money;ph=held;pc=cust.slice();
+mis.textContent='মিশন '+(q.i+1)+': '+Math.min(q.p,goal)+'/'+goal+' '+label+' (৳'+reward+')'})();
+})();
+</script>
+</body>
+</html>
